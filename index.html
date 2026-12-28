@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simple Forum</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --card: #1a2332;
+    --text: #e7e9ea;
+    --muted: #8b98a5;
+    --accent: #1d9bf0;
+    --border: #2f3336;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .container {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 { margin: 0; font-size: 1.5rem; }
+  .user-box {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  input, textarea, button {
+    font: inherit;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+  }
+  input:focus, textarea:focus {
+    outline: 2px solid var(--accent);
+    border-color: transparent;
+  }
+  button {
+    background: var(--accent);
+    border: none;
+    color: white;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button:hover { opacity: 0.9; }
+  button.secondary {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .thread-list { display: flex; flex-direction: column; gap: 12px; }
+  .thread {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .thread:hover { border-color: var(--accent); }
+  .thread h3 { margin: 0 0 8px; font-size: 1.1rem; }
+  .meta { color: var(--muted); font-size: 0.85rem; }
+  .new-thread {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+  }
+  .new-thread h2 { margin-top: 0; font-size: 1.1rem; }
+  .hidden { display: none; }
+  .thread-view h2 { margin-top: 0; }
+  .posts { display: flex; flex-direction: column; gap: 16px; margin: 20px 0; }
+  .post {
+    background: #15202b;
+    border-radius: 10px;
+    padding: 14px;
+    border-left: 3px solid var(--accent);
+  }
+  .post .author { font-weight: 600; color: var(--accent); }
+  .reply-box { margin-top: 20px; }
+  textarea { width: 100%; min-height: 100px; resize: vertical; }
+  .back { margin-bottom: 16px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>💬 Simple Forum</h1>
+    <div class="user-box">
+      <input id="username" placeholder="Your name" maxlength="30">
+      <button id="saveUser">Save</button>
+    </div>
+  </header>
+
+  <div id="listView">
+    <div class="new-thread">
+      <h2>Start a new thread</h2>
+      <input id="newTitle" placeholder="Thread title" style="width:100%; margin-bottom:8px;">
+      <textarea id="newBody" placeholder="What's on your mind?"></textarea>
+      <div style="margin-top:10px; text-align:right;">
+        <button id="createThread">Post Thread</button>
+      </div>
+    </div>
+    <div id="threads" class="thread-list"></div>
+  </div>
+
+  <div id="threadView" class="hidden">
+    <button class="secondary back" id="backBtn">← Back to threads</button>
+    <h2 id="threadTitle"></h2>
+    <div class="meta" id="threadMeta"></div>
+    <div id="posts" class="posts"></div>
+    <div class="reply-box">
+      <textarea id="replyBody" placeholder="Write a reply..."></textarea>
+      <div style="margin-top:10px; text-align:right;">
+        <button id="postReply">Reply</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'simpleForum_v1';
+let data = { threads: [] };
+let currentThreadId = null;
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) data = JSON.parse(raw);
+  } catch (e) {}
+  const savedName = localStorage.getItem('forumUsername') || '';
+  document.getElementById('username').value = savedName;
+}
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function getUsername() {
+  return document.getElementById('username').value.trim() || 'Anonymous';
+}
+
+function formatDate(ts) {
+  return new Date(ts).toLocaleString();
+}
+
+function renderThreads() {
+  const el = document.getElementById('threads');
+  if (!data.threads.length) {
+    el.innerHTML = '<div class="empty">No threads yet. Start the first one!</div>';
+    return;
+  }
+  el.innerHTML = data.threads
+    .slice()
+    .sort((a, b) => b.created - a.created)
+    .map(t => `
+      <div class="thread" data-id="${t.id}">
+        <h3>${escapeHtml(t.title)}</h3>
+        <div class="meta">by ${escapeHtml(t.author)} · ${formatDate(t.created)} · ${t.posts.length} replies</div>
+      </div>
+    `).join('');
+  el.querySelectorAll('.thread').forEach(div => {
+    div.addEventListener('click', () => openThread(div.dataset.id));
+  });
+}
+
+function openThread(id) {
+  currentThreadId = id;
+  const thread = data.threads.find(t => t.id === id);
+  if (!thread) return;
+  document.getElementById('listView').classList.add('hidden');
+  document.getElementById('threadView').classList.remove('hidden');
+  document.getElementById('threadTitle').textContent = thread.title;
+  document.getElementById('threadMeta').textContent = `Started by ${thread.author} on ${formatDate(thread.created)}`;
+  const postsEl = document.getElementById('posts');
+  postsEl.innerHTML = thread.posts.map(p => `
+    <div class="post">
+      <div><span class="author">${escapeHtml(p.author)}</span> · <span class="meta">${formatDate(p.created)}</span></div>
+      <div style="margin-top:6px; white-space:pre-wrap;">${escapeHtml(p.body)}</div>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+document.getElementById('saveUser').addEventListener('click', () => {
+  const name = getUsername();
+  localStorage.setItem('forumUsername', name);
+  alert('Name saved: ' + name);
+});
+
+document.getElementById('createThread').addEventListener('click', () => {
+  const title = document.getElementById('newTitle').value.trim();
+  const body = document.getElementById('newBody').value.trim();
+  if (!title || !body) return alert('Title and body are required.');
+  const thread = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    title,
+    author: getUsername(),
+    created: Date.now(),
+    posts: [{ author: getUsername(), body, created: Date.now() }]
+  };
+  data.threads.push(thread);
+  save();
+  document.getElementById('newTitle').value = '';
+  document.getElementById('newBody').value = '';
+  renderThreads();
+});
+
+document.getElementById('postReply').addEventListener('click', () => {
+  const body = document.getElementById('replyBody').value.trim();
+  if (!body) return alert('Reply cannot be empty.');
+  const thread = data.threads.find(t => t.id === currentThreadId);
+  if (!thread) return;
+  thread.posts.push({ author: getUsername(), body, created: Date.now() });
+  save();
+  document.getElementById('replyBody').value = '';
+  openThread(currentThreadId);
+});
+
+document.getElementById('backBtn').addEventListener('click', () => {
+  document.getElementById('threadView').classList.add('hidden');
+  document.getElementById('listView').classList.remove('hidden');
+  currentThreadId = null;
+  renderThreads();
+});
+
+load();
+renderThreads();
+</script>
+</body>
+</html>
